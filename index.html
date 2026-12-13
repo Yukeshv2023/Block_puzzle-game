@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Block Puzzle</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(160deg, #1b1f3b, #0d0f1f);
+    color: #eef0ff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    touch-action: none;
+    user-select: none;
+  }
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    padding: 16px;
+    width: min(100%, 420px);
+  }
+  header {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  h1 { margin: 0; font-size: 1.6rem; letter-spacing: 0.5px; }
+  .stats { display: flex; gap: 10px; }
+  .stat {
+    background: #232953;
+    border-radius: 10px;
+    padding: 6px 12px;
+    text-align: center;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #9aa3d6;
+  }
+  .stat b { display: block; font-size: 1.15rem; color: #fff; letter-spacing: 0; }
+
+  #board {
+    width: min(92vw, 380px);
+    aspect-ratio: 1;
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    grid-template-rows: repeat(8, 1fr);
+    background: #161a36;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 10px 30px rgba(0,0,0,.4);
+  }
+  .cell {
+    background: #262c52;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.05);
+    transition: background .12s;
+  }
+  .cell.on {
+    box-shadow: inset 0 0 0 3px rgba(0,0,0,.2), inset 0 0 0 4px rgba(255,255,255,.3);
+  }
+  .cell.prev {
+    background: var(--pc);
+    opacity: .45;
+  }
+
+  #tray {
+    width: 100%;
+    min-height: 120px;
+    display: flex;
+    justify-content: space-evenly;
+    align-items: center;
+    background: #161a36;
+    border-radius: 14px;
+    padding: 12px 8px;
+  }
+  .slot { width: 80px; height: 80px; }
+  .pc {
+    display: grid;
+    gap: 3px;
+    cursor: grab;
+    padding: 6px;
+    border-radius: 10px;
+    transition: transform .15s;
+  }
+  .pc:hover { transform: scale(1.05); }
+  .b {
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    box-shadow: inset 0 0 0 3px rgba(0,0,0,.18), inset 0 0 0 4px rgba(255,255,255,.3);
+  }
+  .ghost {
+    position: fixed;
+    left: 0; top: 0;
+    display: grid;
+    pointer-events: none;
+    z-index: 10;
+    opacity: .92;
+    filter: drop-shadow(0 8px 12px rgba(0,0,0,.45));
+  }
+  .ghost .b { width: auto; height: auto; border-radius: 0; box-shadow: none; }
+  .ghost .b.hidden-cell { visibility: hidden; }
+  .ghost .b:not(.hidden-cell) { border-radius: 4px; box-shadow: inset 0 0 0 3px rgba(0,0,0,.18), inset 0 0 0 4px rgba(255,255,255,.3); }
+
+  button {
+    background: linear-gradient(135deg, #7c83ff, #b06bff);
+    color: #fff;
+    border: 0;
+    border-radius: 10px;
+    padding: 10px 22px;
+    font-size: 1rem;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  button:hover { filter: brightness(1.08); }
+  .hint { font-size: .8rem; color: #7d86c2; margin: 0; }
+
+  #over {
+    position: fixed;
+    inset: 0;
+    background: rgba(5,6,15,.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 20;
+  }
+  #over .card {
+    background: #1f2448;
+    padding: 28px 32px;
+    border-radius: 16px;
+    text-align: center;
+    box-shadow: 0 20px 50px rgba(0,0,0,.5);
+  }
+  #over h2 { margin: 0 0 8px; }
+  #over p { margin: 0 0 18px; color: #b8bfe8; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Block Puzzle</h1>
+    <div class="stats">
+      <div class="stat">Score<b id="score">0</b></div>
+      <div class="stat">Best<b id="best">0</b></div>
+    </div>
+  </header>
+
+  <div id="board"></div>
+  <div id="tray"></div>
+
+  <button id="restart">New game</button>
+  <p class="hint">Drag a block onto the board. Fill a full row or column to clear it.</p>
+</div>
+
+<div id="over" class="hidden">
+  <div class="card">
+    <h2>Game over</h2>
+    <p id="final"></p>
+    <button id="again">Play again</button>
+  </div>
+</div>
+
+<script>
+  const N = 8;
+  const COLORS = ['#ff6b6b', '#ffa94d', '#ffd43b', '#69db7c', '#4dabf7', '#9775fa', '#f783ac', '#38d9a9'];
+  const SHAPES = [
+    [[1]],
+    [[1,1]], [[1],[1]],
+    [[1,1,1]], [[1],[1],[1]],
+    [[1,1,1,1]], [[1],[1],[1],[1]],
+    [[1,1],[1,1]],
+    [[1,0],[1,0],[1,1]], [[0,1],[0,1],[1,1]],
+    [[1,1,1],[0,1,0]],
+    [[1,1,0],[0,1,1]], [[0,1,1],[1,1,0]],
+    [[1,1,1],[1,0,0]], [[1,1,1],[0,0,1]],
+    [[1,0],[1,1]], [[0,1],[1,1]],
+    [[1,1,1],[1,1,1],[1,1,1]]
+  ];
+
+  const $ = s => document.querySelector(s);
+  const boardEl = $('#board');
+  const trayEl = $('#tray');
+  const overEl = $('#over');
+
+  let grid, tray, score, best = 0, cells = [], drag = null, ghost = null;
+
+  // Build board cells once
+  for (let i = 0; i < N * N; i++) {
+    const el = document.createElement('div');
+    el.className = 'cell';
+    boardEl.appendChild(el);
+    cells.push(el);
+  }
+
+  const rnd = () => ({
+    m: SHAPES[Math.floor(Math.random() * SHAPES.length)],
+    c: COLORS[Math.floor(Math.random() * COLORS.length)]
+  });
+
+  function canPlace(m, r, c) {
+    for (let i = 0; i < m.length; i++) {
+      for (let j = 0; j < m[i].length; j++) {
+        if (!m[i][j]) continue;
+        const rr = r + i, cc = c + j;
+        if (rr < 0 || cc < 0 || rr >= N || cc >= N) return false;
+        if (grid[rr][cc]) return false;
+      }
+    }
+    return true;
+  }
+
+  function fitsAnywhere(m) {
+    for (let r = 0; r < N; r++)
+      for (let c = 0; c < N; c++)
+        if (canPlace(m, r, c)) return true;
+    return false;
+  }
+
+  function newGame() {
+    grid = Array.from({ length: N }, () => Array(N).fill(null));
+    tray = [rnd(), rnd(), rnd()];
+    score = 0;
+    overEl.classList.add('hidden');
+    draw();
+  }
+
+  function draw() {
+    $('#score').textContent = score;
+    $('#best').textContent = best;
+
+    cells.forEach((el, i) => {
+      const v = grid[Math.floor(i / N)][i % N];
+      el.className = 'cell' + (v ? ' on' : '');
+      el.style.background = v || '';
+    });
+
+    trayEl.innerHTML = '';
+    tray.forEach((p, i) => {
+      if (!p) {
+        const slot = document.createElement('div');
+        slot.className = 'slot';
+        trayEl.appendChild(slot);
+        return;
+      }
+      const d = document.createElement('div');
+      d.className = 'pc';
+      d.style.gridTemplateColumns = `repeat(${p.m[0].length}, 22px)`;
+      p.m.forEach(row => row.forEach(v => {
+        const b = document.createElement('div');
+        b.className = 'b';
+        if (v) b.style.background = p.c; else b.style.visibility = 'hidden';
+        d.appendChild(b);
+      }));
+      d.addEventListener('pointerdown', e => startDrag(e, i));
+      trayEl.appendChild(d);
+    });
+  }
+
+  function startDrag(e, i) {
+    e.preventDefault();
+    const p = tray[i];
+    if (!p) return;
+    const pr = e.currentTarget.getBoundingClientRect();
+    const h = p.m.length, w = p.m[0].length;
+    const cs = boardEl.getBoundingClientRect().width / N;
+
+    drag = {
+      p,
+      offC: (e.clientX - pr.left) / pr.width * w,
+      offR: (e.clientY - pr.top) / pr.height * h,
+      cs, idx: i, r: null, c: null
+    };
+
+    ghost = document.createElement('div');
+    ghost.className = 'ghost';
+    ghost.style.gridTemplateColumns = `repeat(${w}, ${cs}px)`;
+    p.m.forEach(row => row.forEach(v => {
+      const b = document.createElement('div');
+      b.className = 'b' + (v ? '' : ' hidden-cell');
+      b.style.width = b.style.height = cs + 'px';
+      if (v) b.style.background = p.c;
+      ghost.appendChild(b);
+    }));
+    document.body.appendChild(ghost);
+
+    moveDrag(e);
+    window.addEventListener('pointermove', moveDrag);
+    window.addEventListener('pointerup', endDrag);
+  }
+
+  function moveDrag(e) {
+    if (!drag) return;
+    const br = boardEl.getBoundingClientRect();
+    const cs = drag.cs;
+
+    ghost.style.left = (e.clientX - drag.offC * cs) + 'px';
+    ghost.style.top = (e.clientY - drag.offR * cs) + 'px';
+
+    drag.c = Math.round((e.clientX - br.left) / cs - drag.offC);
+    drag.r = Math.round((e.clientY - br.top) / cs - drag.offR);
+
+    cells.forEach(el => el.classList.remove('prev'));
+    if (canPlace(drag.p.m, drag.r, drag.c)) {
+      drag.p.m.forEach((row, i) => row.forEach((v, j) => {
+        if (!v) return;
+        const el = cells[(drag.r + i) * N + (drag.c + j)];
+        el.style.setProperty('--pc', drag.p.c);
+        el.classList.add('prev');
+      }));
+    }
+  }
+
+  function endDrag() {
+    window.removeEventListener('pointermove', moveDrag);
+    window.removeEventListener('pointerup', endDrag);
+    if (ghost) ghost.remove();
+    ghost = null;
+
+    if (drag && canPlace(drag.p.m, drag.r, drag.c)) {
+      place(drag.p, drag.r, drag.c, drag.idx);
+    }
+    drag = null;
+    cells.forEach(el => el.classList.remove('prev'));
+    draw();
+  }
+
+  function place(p, r, c, idx) {
+    let count = 0;
+    p.m.forEach((row, i) => row.forEach((v, j) => {
+      if (v) { grid[r + i][c + j] = p.c; count++; }
+    }));
+    score += count;
+
+    // Find full rows and columns
+    const fullRows = [], fullCols = [];
+    for (let a = 0; a < N; a++) {
+      if (grid[a].every(Boolean)) fullRows.push(a);
+      if (grid.every(row => row[a])) fullCols.push(a);
+    }
+
+    const kill = new Set();
+    fullRows.forEach(a => { for (let b = 0; b < N; b++) kill.add(a * N + b); });
+    fullCols.forEach(a => { for (let b = 0; b < N; b++) kill.add(b * N + a); });
+    kill.forEach(k => { grid[Math.floor(k / N)][k % N] = null; });
+
+    const lines = fullRows.length + fullCols.length;
+    if (lines) score += 10 * lines * lines;
+
+    tray[idx] = null;
+    if (tray.every(t => !t)) tray = [rnd(), rnd(), rnd()];
+
+    best = Math.max(best, score);
+    draw();
+
+    if (!tray.some(t => t && fitsAnywhere(t.m))) {
+      $('#final').textContent = `Final score: ${score}`;
+      overEl.classList.remove('hidden');
+    }
+  }
+
+  $('#restart').addEventListener('click', newGame);
+  $('#again').addEventListener('click', newGame);
+
+  newGame();
+</script>
+</body>
+</html>
